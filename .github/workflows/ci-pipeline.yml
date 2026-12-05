@@ -1,0 +1,58 @@
+name: RFM Data Pipeline CI/CD
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  run-data-pipeline:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.10'
+
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install -r requirements.txt
+
+    - name: Download and prepare raw data
+      run: |
+        echo "Downloading raw data from UCI Repository..."
+        mkdir -p data/raw
+        # Download the Excel file
+        curl -L -o data/raw/online_retail_II.xlsx https://archive.ics.uci.edu/ml/machine-learning-databases/00502/online_retail_II.xlsx
+        
+        echo "Converting Excel to CSV..."
+        # Use Python to convert it to the CSV format our pipeline expects
+        python -c "import pandas as pd; df = pd.read_excel('data/raw/online_retail_II.xlsx'); df.to_csv('data/raw/online_retail.csv', index=False)"
+        
+        # Clean up the Excel file to save space
+        rm data/raw/online_retail_II.xlsx
+        echo "Data preparation complete!"
+
+    - name: Run Data Cleaning Pipeline
+      run: python -m src.clean
+
+    - name: Run RFM Transformation Pipeline
+      run: python -m src.transform
+
+    - name: Validate Output
+      run: |
+        echo "Checking if rfm_segments.csv was created..."
+        if [ -f data/processed/rfm_segments.csv ]; then
+          echo "Success! Pipeline completed."
+          echo "Here are the first 5 rows of the output:"
+          head -n 5 data/processed/rfm_segments.csv
+        else
+          echo "error: Output file not found!"
+          exit 1
+        fi
